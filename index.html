@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>반올림 리뷰 분석</title>
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<style>
+:root{
+  --font-anthropic-sans:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  --font-anthropic-serif:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",Georgia,serif;
+  --cds-font-size-title:1.75rem;--cds-font-size-heading:1.05rem;--cds-font-size-body:.95rem;--cds-font-size-caption:.8rem;--cds-font-weight-medium:600;
+  --cds-gap-sm:8px;--cds-gap-md:12px;--cds-gap-lg:20px;--cds-pad-xs:4px;--cds-pad-sm:8px;--cds-pad-md:14px;--cds-pad-lg:18px;--cds-radius:10px;
+  --color-bg:#f7f7f5;--color-panel:#ffffff;--color-fg:#1f1f1e;--color-fg-muted:#6b6b68;--color-border-line:#e4e3df;
+  --color-ok:#2f7d4f;--color-bad:#c2410c;--color-warn:#b7791f;--cds-chart-status-critical:#d1495b;--cds-chart-axis:#9a9993;--cds-chart-grid:#ecebe7;
+  --cds-surface-popover:#ffffff;--cds-border:#dddcd7;--cds-shadow-popover:0 6px 20px rgba(0,0,0,.12);--cds-text-secondary:#6b6b68;
+}
+@media (prefers-color-scheme: dark){:root{
+  --color-bg:#1b1b1a;--color-panel:#252524;--color-fg:#ecebe8;--color-fg-muted:#a3a29d;--color-border-line:#3a3a38;
+  --color-ok:#5cb87f;--color-bad:#f08a5d;--color-warn:#e0b04e;--cds-chart-status-critical:#ef6f7f;--cds-chart-axis:#77766f;--cds-chart-grid:#333331;
+  --cds-surface-popover:#2c2c2b;--cds-border:#44443f;--cds-text-secondary:#a3a29d;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(--font-anthropic-sans);font-size:var(--cds-font-size-body)}
+main{max-width:1280px;margin:0 auto;padding:24px 20px 48px}
+.dash-skeleton{color:transparent;background:var(--color-border-line);border-radius:6px}
+.dash-select{font:inherit;font-size:var(--cds-font-size-caption);color:var(--color-fg);background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);padding:6px 10px}
+
+.rv{display:flex;flex-direction:column;gap:var(--cds-gap-lg);font-family:var(--font-anthropic-sans);font-variant-numeric:tabular-nums}
+.rv h1{margin:0;font-family:var(--font-anthropic-serif);font-weight:400;font-size:var(--cds-font-size-title)}
+.rv-take{margin:4px 0 0;color:var(--color-fg-muted);max-width:70ch}
+.rv-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:var(--cds-gap-md);margin:0}
+.rv-kpi{background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);padding:var(--cds-pad-md);display:flex;flex-direction:column;gap:4px;min-width:0}
+.rv-kpi dt{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted)}
+.rv-kpi dd{margin:0}
+.rv-big{font-family:var(--font-anthropic-serif);font-size:var(--cds-font-size-title);line-height:1.15}
+.rv-sub{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted)}
+.rv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:var(--cds-gap-md)}
+.rv-card{background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);padding:var(--cds-pad-lg);display:flex;flex-direction:column;gap:var(--cds-gap-sm);min-width:0}
+.rv-card h2{margin:0;font-size:var(--cds-font-size-heading);font-weight:var(--cds-font-weight-medium)}
+.rv-note{margin:0;color:var(--color-fg-muted);font-size:var(--cds-font-size-caption)}
+.rv-chart{position:relative;min-height:240px}
+.rv-chart svg{display:block}
+.rv-tip{position:absolute;pointer-events:none;background:var(--cds-surface-popover);border:1px solid var(--cds-border);border-radius:var(--cds-radius);box-shadow:var(--cds-shadow-popover);padding:var(--cds-pad-xs) var(--cds-pad-sm);font-size:var(--cds-font-size-caption);white-space:nowrap;z-index:2}
+.rv-tip .k{color:var(--cds-text-secondary)}
+.rv-legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:var(--cds-font-size-caption);color:var(--color-fg-muted)}
+.rv-legend span{display:inline-flex;align-items:center;gap:5px}
+.rv-legend i{display:inline-block;width:10px;height:10px;border-radius:3px}
+.rv-tablebox{overflow:auto;max-height:560px}
+.rv-table{width:100%;border-collapse:collapse;font-size:var(--cds-font-size-caption)}
+.rv-table th{position:sticky;top:0;background:var(--color-panel);text-align:right;font-weight:600;color:var(--color-fg-muted);padding:6px 8px;border-bottom:1px solid var(--color-border-line);white-space:nowrap}
+.rv-table td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--color-border-line);white-space:nowrap;vertical-align:top}
+.rv-table .l{text-align:left}
+.rv-table td.wrap{white-space:normal;min-width:16rem;max-width:36rem}
+.rv-table td.rv-reply{color:var(--color-fg-muted)}
+.rv-row{display:flex;flex-wrap:wrap;gap:var(--cds-gap-sm);align-items:center;justify-content:space-between}
+.rv-chips{display:flex;flex-wrap:wrap;gap:6px}
+.rv-chip{font:inherit;font-size:var(--cds-font-size-caption);border:1px solid var(--color-border-line);background:var(--color-panel);color:var(--color-fg);border-radius:999px;padding:5px 12px;cursor:pointer}
+.rv-chip[aria-pressed="true"]{border-color:var(--color-fg);font-weight:600}
+.rv-search{font:inherit;color:var(--color-fg);background:var(--color-bg);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);padding:6px 10px;width:min(100%,16rem)}
+.rv-pill{display:inline-block;border-radius:999px;padding:1px 8px;border:1px solid var(--color-border-line);color:var(--color-fg-muted)}
+.rv-pill.bad{color:var(--color-bad);border-color:currentColor}
+.rv-pill.mix{color:var(--color-warn);border-color:currentColor}
+.rv-pill.ok{color:var(--color-ok);border-color:currentColor}
+.rv-fail{color:var(--color-fg-muted);font-size:var(--cds-font-size-caption);padding:12px 0}
+.rv details summary{cursor:pointer;font-weight:var(--cds-font-weight-medium)}
+.rv details ul{margin:var(--cds-gap-sm) 0 0;padding-left:1.2em;display:flex;flex-direction:column;gap:4px}
+.lg{max-width:360px;margin:12vh auto;background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);padding:28px;display:flex;flex-direction:column;gap:12px}
+.lg h1{margin:0 0 4px;font-size:1.3rem}
+.lg input{font:inherit;padding:10px 12px;border:1px solid var(--color-border-line);border-radius:8px;background:var(--color-bg);color:var(--color-fg)}
+.lg button,.out{font:inherit;padding:10px 12px;border:0;border-radius:8px;background:var(--color-fg);color:var(--color-bg);cursor:pointer;font-weight:600}
+.out{padding:5px 12px;font-size:var(--cds-font-size-caption);font-weight:400;background:none;color:var(--color-fg-muted);border:1px solid var(--color-border-line);float:right}
+.lg .err{color:var(--color-bad);font-size:var(--cds-font-size-caption);min-height:1em;margin:0}
+</style>
+</head>
+<body>
+<form class="lg" id="login" hidden>
+  <h1>반올림 리뷰 분석</h1>
+  <p class="rv-sub" style="margin:0">허용된 계정만 볼 수 있습니다.</p>
+  <input id="lg-email" type="email" placeholder="이메일" autocomplete="username" required>
+  <input id="lg-pw" type="password" placeholder="비밀번호" autocomplete="current-password" required>
+  <button type="submit">로그인</button>
+  <p class="err" id="lg-err"></p>
+</form>
+<main id="app" hidden>
+<button class="out" id="logout" type="button">로그아웃</button>
+<div class="rv">
+  <div>
+    <h1 id="title">반올림 리뷰 분석</h1>
+    <p class="rv-sub" id="updated">불러오는 중…</p>
+    <p class="rv-take dash-skeleton" id="takeaway" data-draw="takeaway" data-source="review_summary">—</p>
+  </div>
+
+  <dl class="rv-kpis" id="kpis">
+    <div class="rv-kpi" id="kpi-reviews"><dt>리뷰 수</dt><dd class="rv-big dash-skeleton" data-draw="k-reviews" data-source="review_summary" data-field="reviews">—</dd><dd class="rv-sub">내용 있는 리뷰 <span data-draw="k-text" data-source="review_summary" data-field="with_text">—</span>건</dd></div>
+    <div class="rv-kpi" id="kpi-bad"><dt>불만이 있는 리뷰</dt><dd class="rv-big dash-skeleton" data-draw="k-bad" data-source="review_summary" data-field="bad_share">—</dd><dd class="rv-sub">부정 <span data-draw="k-neg" data-source="review_summary" data-field="neg">—</span> · 섞임 <span data-draw="k-mix" data-source="review_summary" data-field="mix">—</span>건 (내용 있는 리뷰 중)</dd></div>
+    <div class="rv-kpi" id="kpi-mismatch"><dt>별점과 내용이 다른 리뷰</dt><dd class="rv-big dash-skeleton" data-draw="k-mis" data-source="review_summary" data-field="mismatch">—</dd><dd class="rv-sub">4~5점인데 불만 <span data-draw="k-mis-hi" data-source="review_summary" data-field="mismatch_high">—</span>건</dd></div>
+    <div class="rv-kpi" id="kpi-noreply"><dt>답글 없는 불만 리뷰</dt><dd class="rv-big dash-skeleton" data-draw="k-noreply" data-source="review_summary" data-field="bad_no_reply">—</dd><dd class="rv-sub">부정·섞임·별점과 다름 중 점주 답글이 없는 리뷰</dd></div>
+    <div class="rv-kpi" id="kpi-low"><dt>별점 1~2점</dt><dd class="rv-big dash-skeleton" data-draw="k-low" data-source="review_summary" data-field="low">—</dd><dd class="rv-sub">별점만 보면 잡히는 나쁜 리뷰</dd></div>
+  </dl>
+
+  <div class="rv-grid">
+    <div class="rv-card" id="card-topics">
+      <h2>주제별 칭찬과 불만</h2>
+      <p class="rv-note">한 리뷰에 여러 주제가 있으면 각각 셉니다. 불만이 많은 순서.</p>
+      <div class="rv-legend" id="topic-legend"><span><i style="background:var(--cds-chart-status-critical)"></i>불만</span><span><i style="background:var(--color-ok)"></i>칭찬</span></div>
+      <div class="rv-chart" id="chart-topics" data-draw="chart-topics" data-source="topic_totals" style="min-height:280px"></div>
+    </div>
+    <div class="rv-card" id="card-menus">
+      <h2>불만이 나온 메뉴</h2>
+      <p class="rv-note">불만 리뷰에서 문제로 짚은 메뉴. 메뉴를 짚지 않은 불만(배달·누락 등)은 빠집니다.</p>
+      <div class="rv-chart" id="chart-menus" data-draw="chart-menus" data-source="menu_complaints" style="min-height:280px"></div>
+    </div>
+  </div>
+
+  <div class="rv-card" id="card-mismatch">
+    <h2>별점은 높은데 불만인 리뷰</h2>
+    <p class="rv-note">4~5점이지만 내용은 불만인 리뷰입니다. 별점만 보는 기준으로는 잡히지 않습니다. 리뷰이벤트로 5점을 준 경우가 많습니다.</p>
+    <div class="rv-tablebox">
+      <table class="rv-table" id="mismatch-table" data-source="reviews" data-row-key="id">
+        <thead><tr><th class="l" data-field="date">날짜</th><th class="l" data-field="store">매장</th><th data-field="rating">별점</th><th class="l" data-field="memo">불만 요약</th><th class="l" data-field="review">리뷰</th><th class="l" data-field="reply">점주 답글</th></tr></thead>
+        <tbody data-draw="mismatch-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="rv-card" id="card-stores">
+    <h2>불만 리뷰가 많은 매장</h2>
+    <p class="rv-note">부정과 섞임 리뷰가 많은 순서, 상위 30곳.</p>
+    <div class="rv-tablebox">
+      <table class="rv-table" id="store-table" data-source="review_stores" data-row-key="store_id">
+        <thead><tr><th class="l" data-field="store">매장</th><th data-field="reviews">리뷰</th><th data-field="부정">부정</th><th data-field="섞임">섞임</th><th data-field="mismatch">별점과 다름</th><th data-field="low">1~2점</th><th class="l" data-field="top_complaint">주요 불만</th></tr></thead>
+        <tbody data-draw="store-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="rv-card" id="card-reviews">
+    <div class="rv-row">
+      <h2>리뷰 원문</h2>
+      <input class="rv-search" id="rv-search" type="search" placeholder="매장·리뷰·답글·메뉴 검색" aria-label="리뷰 검색">
+    </div>
+    <div class="rv-row">
+      <div class="rv-chips" id="rv-verdict" role="group" aria-label="판단">
+        <button class="rv-chip" type="button" data-v="불만" aria-pressed="true">불만 있음</button>
+        <button class="rv-chip" type="button" data-v="부정" aria-pressed="false">부정</button>
+        <button class="rv-chip" type="button" data-v="섞임" aria-pressed="false">섞임</button>
+        <button class="rv-chip" type="button" data-v="불일치" aria-pressed="false">별점과 다름</button>
+        <button class="rv-chip" type="button" data-v="답글없음" aria-pressed="false">답글 없는 불만</button>
+        <button class="rv-chip" type="button" data-v="전체" aria-pressed="false">전체</button>
+      </div>
+      <select class="dash-select" id="rv-topic" data-draw="rv-topic" aria-label="불만 주제"></select>
+    </div>
+    <p class="rv-note"><span data-draw="rv-count">—</span>건. 최근 날짜가 위. 판단이 틀린 리뷰가 있으면 알려 주세요. 고친 판단은 다음 갱신부터 그대로 씁니다.</p>
+    <div class="rv-tablebox">
+      <table class="rv-table" id="review-table" data-source="reviews" data-row-key="id">
+        <thead><tr><th class="l" data-field="date">날짜</th><th class="l" data-field="store">매장</th><th class="l" data-field="platform">플랫폼</th><th data-field="rating">별점</th><th class="l" data-field="verdict">판단</th><th class="l" data-field="complaint">불만</th><th class="l" data-field="praise">칭찬</th><th class="l" data-field="review">리뷰</th><th class="l" data-field="reply">점주 답글</th><th class="l" data-field="menu">주문 메뉴</th></tr></thead>
+        <tbody data-draw="review-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <details class="rv-card" id="rules">
+    <summary>판단 기준</summary>
+    <ul class="rv-note">
+      <li>Claude가 리뷰 문장의 뜻을 읽고 판단합니다. 별점이나 단어만 보지 않습니다. '맛이써요'처럼 소리 나는 대로 쓴 칭찬은 칭찬으로 봅니다.</li>
+      <li>판단: 긍정, 부정, 섞임(칭찬과 불만이 함께), 중립(의견 없음), 내용 없음(글 없이 별점만).</li>
+      <li>주제: 맛, 온도, 양·토핑, 누락, 위생, 배달, 매장응대, 가격, 포장, 기타.</li>
+      <li>별점과 다름: 4~5점인데 내용이 불만이거나, 1~2점인데 내용이 칭찬뿐인 리뷰.</li>
+      <li>배달앱 리뷰(배민·쿠팡이츠·요기요 등)만 봅니다. 영업 중인 매장만, 작성자 닉네임은 넣지 않습니다.</li>
+    </ul>
+  </details>
+</div>
+</main>
+<script>
+// claude.ai 대시보드 기능 대신 쓰는 작은 도구: data/*.json 을 읽고, 계산(calc)을 돌리고, 그리기(draw)를 다시 실행합니다.
+window.dash = (() => {
+  const store = {}, calcs = [], draws = new Map();
+  const api = {
+    colors: ["#3b6fd8", "#e08a2e", "#2f9e8f", "#b45ac9", "#d1495b", "#7a8a2e"],
+    data: id => store[id] || { status: "loading", data: null },
+    calc: (name, spec) => { calcs.push([name, spec]); store[name] = { status: "loading", data: null }; },
+    draw: (name, fn) => {
+      if (fn) draws.set(name, fn);
+      const f = draws.get(name), el = document.querySelector(`[data-draw="${name}"]`);
+      if (f && el) { try { f(el); } catch (e) { console.error(name, e); } }
+    },
+    async load(files, get) {
+      await Promise.all(files.map(async id => {
+        try { store[id] = { status: "ok", data: await get(id) }; }
+        catch (e) { console.error(id, e); store[id] = { status: "error", data: null }; }
+      }));
+      calcs.forEach(([name, spec]) => {
+        const ins = spec.inputs.map(i => store[i]);
+        if (ins.some(x => x.status !== "ok")) { store[name] = { status: "error", data: null }; return; }
+        try { store[name] = { status: "ok", data: spec.fn(...ins.map(x => x.data)) }; } catch (e) { console.error(name, e); store[name] = { status: "error", data: null }; }
+      });
+      draws.forEach((f, name) => api.draw(name));
+    }
+  };
+  let t; window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => ["chart-topics", "chart-menus"].forEach(n => api.draw(n)), 200); });
+  return api;
+})();
+</script>
+<script>
+(() => {
+  const VERD = ["긍정", "부정", "섞임", "중립"];
+  const TOP = ["맛", "온도", "양·토핑", "누락", "위생", "배달", "매장응대", "가격", "포장", "기타"];
+  const split = s => (s || "").split(",").map(x => x.trim()).filter(Boolean);
+  dash.calc("review_summary", {
+    title: "리뷰 요약",
+    description: "리뷰 수, 내용 있는 리뷰, 부정·섞임·불일치 건수와 불만이 있는 리뷰 비율(부정+섞임 ÷ 내용 있는 리뷰).",
+    inputs: ["reviews"],
+    fn: (reviews) => {
+      const n = reviews.length, text = reviews.filter(r => r.review).length;
+      const c = v => reviews.filter(r => r.verdict === v).length;
+      const neg = c("부정"), mix = c("섞임");
+      const dates = reviews.map(r => r.date).sort();
+      return [{ reviews: n, with_text: text, pos: c("긍정"), neg, mix, neutral: c("중립"), bad: neg + mix,
+        bad_share: text ? (neg + mix) / text : null, mismatch: reviews.filter(r => r.mismatch === "Y").length,
+        mismatch_high: reviews.filter(r => r.mismatch === "Y" && +r.rating >= 4).length, low: reviews.filter(r => +r.rating <= 2).length,
+        bad_no_reply: reviews.filter(r => (r.verdict === "부정" || r.verdict === "섞임" || r.mismatch === "Y") && !r.reply).length,
+        from: dates[0] || null, through: dates[dates.length - 1] || null }];
+    }
+  });
+  dash.calc("topic_totals", {
+    title: "주제별 칭찬·불만 합계",
+    description: "날짜×주제 건수를 주제별로 합칩니다.",
+    inputs: ["review_topics"],
+    fn: (review_topics) => {
+      const o = {};
+      review_topics.forEach(r => { const a = o[r.topic] = o[r.topic] || { topic: r.topic, praise: 0, complaint: 0 }; if (r.kind === "칭찬") a.praise += +r.count; else a.complaint += +r.count; });
+      return Object.values(o).sort((a, b) => b.complaint - a.complaint || b.praise - a.praise);
+    }
+  });
+  dash.calc("menu_complaints", {
+    title: "불만이 나온 메뉴",
+    description: "리뷰마다 불만메뉴를 나눠 메뉴별로 셉니다.",
+    inputs: ["reviews"],
+    fn: (reviews) => {
+      const o = {};
+      reviews.forEach(r => split(r.complaint_menu).forEach(m => o[m] = (o[m] || 0) + 1));
+      return Object.entries(o).map(([menu, count]) => ({ menu, count })).sort((a, b) => b.count - a.count).slice(0, 15);
+    }
+  });
+
+  const st = { v: "불만", topic: "" };
+  const num = v => v == null ? "—" : Math.round(v).toLocaleString("ko-KR");
+  const md = s => { const t = new Date(s + "T00:00:00Z"); return `${t.getUTCMonth() + 1}/${t.getUTCDate()}(${"일월화수목금토"[t.getUTCDay()]})`; };
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const td = (text, cls) => el("td", cls, text);
+  const rows = id => { const d = dash.data(id); return d.status === "ok" && Array.isArray(d.data) ? d.data : []; };
+  const failIn = (box, s) => { box.replaceChildren(); if (s === "error") box.appendChild(el("div", "rv-fail", "불러오지 못했어요")); };
+  const skel = (e, id) => { if (dash.data(id).status !== "loading") e.classList.remove("dash-skeleton"); };
+  const pill = v => el("span", "rv-pill" + (v === "부정" ? " bad" : v === "섞임" ? " mix" : v === "긍정" ? " ok" : ""), v);
+  const tipOf = box => { let t = box.querySelector(".rv-tip"); if (!t) { t = el("div", "rv-tip"); t.hidden = true; box.appendChild(t); } return {
+    show(ev, lines) { t.replaceChildren(...lines.map((l, i) => el("div", i ? null : "k", l))); t.hidden = false; const b = box.getBoundingClientRect(); let x = ev.clientX - b.left + 12; if (x + t.offsetWidth > b.width) x = Math.max(0, ev.clientX - b.left - t.offsetWidth - 12); t.style.left = x + "px"; t.style.top = (ev.clientY - b.top + 12) + "px"; },
+    hide() { t.hidden = true; } }; };
+  const S = () => rows("review_summary")[0];
+
+  dash.draw("takeaway", e => {
+    skel(e, "review_summary"); const s = S();
+    if (!s) { e.textContent = "—"; return; }
+    const t = rows("topic_totals")[0];
+    e.textContent = `${md(s.from)}~${md(s.through)} 리뷰 ${num(s.reviews)}건 중 내용 있는 리뷰 ${num(s.with_text)}건의 ${(s.bad_share * 100).toFixed(1)}%에 불만이 있습니다.` +
+      (t && t.complaint ? ` 가장 많은 불만은 ${t.topic}(${num(t.complaint)}건).` : "") + ` 별점 4~5점인데 불만인 리뷰가 ${num(s.mismatch_high)}건으로, 1~2점 리뷰(${num(s.low)}건)만 보면 놓칩니다.`;
+  });
+  const kpi = (name, f) => dash.draw(name, e => { skel(e, "review_summary"); const s = S(); e.textContent = s ? f(s) : "—"; if (s) e.setAttribute("data-row", "0"); });
+  kpi("k-reviews", s => num(s.reviews)); kpi("k-text", s => num(s.with_text));
+  kpi("k-bad", s => s.bad_share == null ? "—" : (s.bad_share * 100).toFixed(1) + "%"); kpi("k-neg", s => num(s.neg)); kpi("k-mix", s => num(s.mix));
+  kpi("k-mis", s => num(s.mismatch) + "건"); kpi("k-mis-hi", s => num(s.mismatch_high)); kpi("k-low", s => num(s.low) + "건"); kpi("k-noreply", s => num(s.bad_no_reply) + "건");
+
+  dash.draw("chart-topics", box => {
+    const d = dash.data("topic_totals"); if (d.status !== "ok") { failIn(box, d.status); return; }
+    const data = d.data.filter(r => r.praise || r.complaint);
+    const W = Math.max(280, box.clientWidth), rowH = 26; box.replaceChildren();
+    const svg = d3.select(box).append("svg").attr("width", "100%").attr("viewBox", `0 0 ${W} ${data.length * rowH + 8}`).attr("role", "img").attr("aria-label", "주제별 불만과 칭찬 건수");
+    let lw = 0; const g = svg.append("g");
+    data.forEach((r, i) => { const t = g.append("text").attr("x", 0).attr("y", i * rowH + rowH / 2 + 4).style("fill", "var(--color-fg)").style("font-size", "var(--cds-font-size-caption)").text(r.topic); lw = Math.max(lw, t.node().getComputedTextLength()); });
+    const L = lw + 10, mid = L + (W - L) * 0.45;
+    const xn = d3.scaleLinear([0, d3.max(data, r => r.complaint) || 1], [0, mid - L - 40]), xp = d3.scaleLinear([0, d3.max(data, r => r.praise) || 1], [0, W - mid - 50]);
+    const tp = tipOf(box);
+    data.forEach((r, i) => {
+      const y = i * rowH + 5, h = rowH - 10, show = ev => tp.show(ev, [r.topic, `불만 ${num(r.complaint)}건`, `칭찬 ${num(r.praise)}건`]);
+      svg.append("rect").attr("x", mid - xn(r.complaint) - 1).attr("width", Math.max(r.complaint ? 2 : 0, xn(r.complaint))).attr("y", y).attr("height", h).attr("rx", 3).style("fill", "var(--cds-chart-status-critical)").on("mousemove", show).on("mouseleave", () => tp.hide());
+      svg.append("text").attr("x", mid - xn(r.complaint) - 6).attr("y", y + h / 2 + 4).attr("text-anchor", "end").style("fill", "var(--cds-text-secondary)").style("font-size", "var(--cds-font-size-caption)").text(num(r.complaint));
+      svg.append("rect").attr("x", mid + 1).attr("width", Math.max(r.praise ? 2 : 0, xp(r.praise))).attr("y", y).attr("height", h).attr("rx", 3).style("fill", "var(--color-ok)").on("mousemove", show).on("mouseleave", () => tp.hide());
+      svg.append("text").attr("x", mid + xp(r.praise) + 6).attr("y", y + h / 2 + 4).style("fill", "var(--cds-text-secondary)").style("font-size", "var(--cds-font-size-caption)").text(num(r.praise));
+    });
+    svg.append("line").attr("x1", mid).attr("x2", mid).attr("y1", 0).attr("y2", data.length * rowH + 8).style("stroke", "var(--cds-chart-axis)");
+  });
+
+  dash.draw("chart-menus", box => {
+    const d = dash.data("menu_complaints"); if (d.status !== "ok") { failIn(box, d.status); return; }
+    const data = d.data; const W = Math.max(280, box.clientWidth), rowH = 24; box.replaceChildren();
+    if (!data.length) { box.appendChild(el("div", "rv-fail", "메뉴를 짚은 불만이 없습니다.")); return; }
+    const svg = d3.select(box).append("svg").attr("width", "100%").attr("viewBox", `0 0 ${W} ${data.length * rowH + 8}`).attr("role", "img").attr("aria-label", "불만이 나온 메뉴별 건수");
+    let lw = 0; const g = svg.append("g");
+    data.forEach((r, i) => { const t = g.append("text").attr("x", 0).attr("y", i * rowH + rowH / 2 + 4).style("fill", "var(--color-fg)").style("font-size", "var(--cds-font-size-caption)").text(r.menu); lw = Math.max(lw, t.node().getComputedTextLength()); });
+    const L = lw + 10, x = d3.scaleLinear([0, d3.max(data, r => r.count) || 1], [0, W - L - 40]); const tp = tipOf(box);
+    data.forEach((r, i) => {
+      svg.append("rect").attr("x", L).attr("y", i * rowH + 5).attr("width", Math.max(2, x(r.count))).attr("height", rowH - 10).attr("rx", 3).style("fill", dash.colors[0]).on("mousemove", ev => tp.show(ev, [r.menu, `불만 ${num(r.count)}건`])).on("mouseleave", () => tp.hide());
+      svg.append("text").attr("x", L + x(r.count) + 6).attr("y", i * rowH + rowH / 2 + 4).style("fill", "var(--cds-text-secondary)").style("font-size", "var(--cds-font-size-caption)").text(num(r.count));
+    });
+  });
+
+  const replyCell = r => { if (!r.reply) { const c = el("td", "l"); c.appendChild(el("span", "rv-pill bad", "답글 없음")); return c; } const c = td(r.reply, "l wrap rv-reply"); if (r.reply_date) c.prepend(el("div", "rv-sub", md(r.reply_date))); return c; };
+  const reviewRow = (r, cols) => { const tr = el("tr"); tr.dataset.key = r.id; cols.forEach(c => tr.appendChild(c)); return tr; };
+  dash.draw("mismatch-body", tb => {
+    const list = rows("reviews").filter(r => r.mismatch === "Y" && +r.rating >= 4).sort((a, b) => b.date.localeCompare(a.date));
+    tb.replaceChildren(...list.map(r => reviewRow(r, [td(md(r.date), "l"), td(r.store, "l"), td(r.rating + "점"), td(r.memo, "l"), td(r.review, "l wrap"), replyCell(r)])));
+  });
+  dash.draw("store-body", tb => {
+    tb.replaceChildren(...rows("review_stores").slice(0, 30).map(s => { const tr = el("tr"); tr.dataset.key = s.store_id;
+      [td(s.store, "l"), td(num(s.reviews)), td(num(s["부정"])), td(num(s["섞임"])), td(num(s.mismatch)), td(num(s.low)), td(s.top_complaint || "—", "l")].forEach(c => tr.appendChild(c)); return tr; }));
+  });
+  dash.draw("rv-topic", sel => {
+    sel.replaceChildren(new Option("모든 주제", ""), ...TOP.map(t => new Option(t + " 불만", t)));
+    sel.value = st.topic;
+  });
+  const filtered = () => {
+    const q = (document.getElementById("rv-search") || {}).value || "";
+    return rows("reviews").filter(r => {
+      if (st.v === "불만" && !(r.verdict === "부정" || r.verdict === "섞임")) return false;
+      if (st.v === "부정" || st.v === "섞임") { if (r.verdict !== st.v) return false; }
+      if (st.v === "불일치" && r.mismatch !== "Y") return false;
+      if (st.v === "답글없음" && !((r.verdict === "부정" || r.verdict === "섞임" || r.mismatch === "Y") && !r.reply)) return false;
+      if (st.v === "전체" && !r.review) return false;
+      if (st.topic && !split(r.complaint).includes(st.topic)) return false;
+      if (q.trim() && !(r.store + " " + r.review + " " + r.menu + " " + r.memo + " " + (r.reply || "")).includes(q.trim())) return false;
+      return true;
+    }).sort((a, b) => b.date.localeCompare(a.date));
+  };
+  dash.draw("rv-count", e => { e.textContent = num(filtered().length) + (filtered().length > 300 ? " (위 300건만 표시)" : ""); });
+  dash.draw("review-body", tb => {
+    tb.replaceChildren(...filtered().slice(0, 300).map(r => { const v = el("td", "l"); v.appendChild(pill(r.verdict));
+      return reviewRow(r, [td(md(r.date), "l"), td(r.store, "l"), td(r.platform, "l"), td(r.rating + "점"), v, td(r.complaint || "—", "l"), td(r.praise || "—", "l"), td(r.review, "l wrap"), replyCell(r), td(r.menu, "l wrap")]); }));
+  });
+  const redraw = () => ["rv-count", "review-body"].forEach(n => dash.draw(n));
+  document.querySelectorAll("#rv-verdict button").forEach(b => b.addEventListener("click", () => { st.v = b.dataset.v; document.querySelectorAll("#rv-verdict button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); redraw(); }));
+  const sel = document.getElementById("rv-topic"); if (sel) sel.addEventListener("change", () => { st.topic = sel.value; redraw(); });
+  const q = document.getElementById("rv-search"); if (q) q.addEventListener("input", redraw);
+})();
+</script>
+<script>
+(() => {
+  const C = window.SITE_CONFIG, sb = supabase.createClient(C.url, C.key);
+  const $ = id => document.getElementById(id);
+  const get = async id => { const { data, error } = await sb.storage.from(C.bucket).download(`${id}.json`, { cacheNonce: Date.now() }); if (error) throw error; return JSON.parse(await data.text()); };
+  let started = false;
+  async function start() {
+    if (started) return; started = true;
+    $("login").hidden = true; $("app").hidden = false;
+    await dash.load(["reviews", "review_topics", "review_stores", "meta"], get);
+    const m = dash.data("meta"), u = $("updated");
+    if (m.status === "ok") u.textContent = `리뷰 기간 ${m.data.from} ~ ${m.data.through} (금~목, 최근 4주) · ${m.data.updated} 갱신`;
+    else u.textContent = "데이터를 불러오지 못했어요. 이 계정에 볼 권한이 있는지 확인하세요.";
+  }
+  const showLogin = () => { $("app").hidden = true; $("login").hidden = false; };
+  $("login").addEventListener("submit", async e => {
+    e.preventDefault(); $("lg-err").textContent = "";
+    const { error } = await sb.auth.signInWithPassword({ email: $("lg-email").value.trim(), password: $("lg-pw").value });
+    if (error) $("lg-err").textContent = "이메일 또는 비밀번호가 맞지 않아요."; else start();
+  });
+  $("logout").addEventListener("click", async () => { await sb.auth.signOut(); location.reload(); });
+  sb.auth.getSession().then(({ data }) => data.session ? start() : showLogin());
+})();
+</script>
+</body>
+</html>
